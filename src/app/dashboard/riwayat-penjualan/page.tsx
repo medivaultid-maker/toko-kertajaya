@@ -287,14 +287,9 @@ export default function RiwayatPenjualanPage() {
         <header className="history-header">
           <div>
             <div className="history-eyebrow">
-              <span className="history-eyebrow-dot" />
-              TOKO ROSYIDAH · SEBAUNG
             </div>
             <h1>Riwayat Penjualan</h1>
-            <p>
-              Pantau transaksi, omzet, dan aktivitas penjualan toko
-              dalam satu halaman.
-            </p>
+            
           </div>
 
           <button

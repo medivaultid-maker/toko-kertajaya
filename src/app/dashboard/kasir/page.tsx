@@ -2637,16 +2637,9 @@ setFoundProduct(null);
 
       <header className="hero">
         <div>
-          <div className="eyebrow">
-            SISTEM PENJUALAN TOKO
-          </div>
-
+         
           <h1 className="title">Kasir</h1>
 
-          <p className="subtitle">
-            Catat transaksi penjualan dengan cepat, praktis,
-            dan akurat.
-          </p>
         </div>
 
         <div className="hero-actions">
@@ -3165,12 +3158,7 @@ setFoundProduct(null);
           </button>
         </section>
       )}
-
-      <footer className="footer">
-        <strong>TOKO ROSYIDAH</strong>
-        <span>·</span>
-        Sistem Kasir & Penjualan
-      </footer>
+    
     </main>
   );
 }

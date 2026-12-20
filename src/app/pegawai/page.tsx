@@ -344,7 +344,7 @@ async function handleLogout() {
         <header className="employee-header">
           <div className="employee-brand">
             <div className="brand-icon"><Store size={23} /></div>
-            <div><strong>Toko Kertajaya</strong><span>Portal Pegawai</span></div>
+            <div><strong>Toko Rosyidah</strong><span>Portal Pegawai</span></div>
           </div>
           <div className="header-actions">
             <button className="refresh-button" onClick={() => void loadDashboard()} disabled={loading} title="Muat ulang data" type="button">
@@ -571,7 +571,7 @@ async function handleLogout() {
           </section>
         )}
 
-        <footer className="employee-footer">© {new Date().getFullYear()} Toko Kertajaya <span>•</span> Sebaung</footer>
+        <footer className="employee-footer">© {new Date().getFullYear()} Toko Rosyidah <span>•</span> Sebaung</footer>
       </div>
 
       <style jsx>{`

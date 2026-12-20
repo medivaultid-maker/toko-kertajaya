@@ -100,6 +100,7 @@ export default function CashDrawerPage() {
   const [message, setMessage] = useState("");
 
   const today = getTodayWIB();
+  const [selectedDate, setSelectedDate] = useState(today);
 
   // Perhitungan saldo fisik yang seharusnya
   const expectedCash =
@@ -122,8 +123,11 @@ export default function CashDrawerPage() {
 
     try {
       const { data, error: rpcError } = await supabase.rpc(
-        "get_cash_drawer_summary"
-      );
+  "get_cash_drawer_summary",
+  {
+    p_session_date: selectedDate,
+  }
+);
 
       if (rpcError) throw rpcError;
 
@@ -173,9 +177,9 @@ export default function CashDrawerPage() {
     }
 
     if (session?.status === "open") {
-      setError("Sesi kas hari ini sudah dibuka.");
-      return;
-    }
+  setError("Sesi kas untuk tanggal ini sudah dibuka.");
+  return;
+}
 
     setBusy(true);
 
@@ -194,7 +198,7 @@ export default function CashDrawerPage() {
       const { error: insertError } = await supabase
         .from("cash_drawer_sessions")
         .insert({
-          session_date: today,
+          session_date: selectedDate,
           opening_cash: amount,
           expected_closing_cash: amount,
           status: "open",
@@ -205,8 +209,8 @@ export default function CashDrawerPage() {
       if (insertError) {
         if (insertError.code === "23505") {
           throw new Error(
-            "Sesi kas hari ini sudah pernah dibuat."
-          );
+  "Sesi kas untuk tanggal tersebut sudah pernah dibuat."
+);
         }
 
         throw insertError;
@@ -282,7 +286,7 @@ export default function CashDrawerPage() {
       const { error: insertError } = await supabase
         .from("financial_expenses")
         .insert({
-          expense_date: today,
+          expense_date: selectedDate,
           category: expenseCategory,
           description: expenseDescription.trim(),
           amount,
@@ -365,7 +369,7 @@ export default function CashDrawerPage() {
       const { error: insertError } = await supabase
         .from("financial_incomes")
         .insert({
-          income_date: today,
+         income_date: selectedDate,
           category: incomeCategory,
           description: incomeDescription.trim(),
           amount,
@@ -494,18 +498,27 @@ export default function CashDrawerPage() {
     <main className="cash-page">
       <section className="cash-hero">
         <div>
-          <span className="eyebrow">MANAJEMEN KAS TOKO</span>
+          
           <h1>Buka & Tutup Kas</h1>
-          <p>
-            Pengelolaan satu laci kas bersama untuk seluruh
-            transaksi tunai harian.
-          </p>
+          
         </div>
 
         <div className="date-chip">
-          <Clock size={16} />
-          {formatDate(today)}
-        </div>
+  <Clock size={16} />
+  <input
+    type="date"
+    value={selectedDate}
+    min="2026-11-02"
+    max={today}
+    onChange={(e) => {
+      setSelectedDate(e.target.value);
+      setClosingAmount("");
+      setError("");
+      setMessage("");
+    }}
+    aria-label="Pilih tanggal kas"
+  />
+</div>
       </section>
 
       {error && (
@@ -528,7 +541,7 @@ export default function CashDrawerPage() {
             <Unlock size={24} />
           </div>
 
-          <h2>Buka Sesi Kas Hari Ini</h2>
+          <h2>Buka Sesi Kas {formatDate(selectedDate)}</h2>
           <p>
             Masukkan jumlah uang modal yang tersedia secara
             fisik di dalam laci kas sebelum transaksi dimulai.
@@ -728,7 +741,7 @@ export default function CashDrawerPage() {
                 </select>
 
                 <p className="date-info">
-                  Tanggal pencatatan: {formatDate(today)}
+                  Tanggal pencatatan: {formatDate(selectedDate)}
                 </p>
 
                 <button
@@ -836,7 +849,7 @@ export default function CashDrawerPage() {
                 </div>
 
                 <p className="date-info">
-                  Tanggal pencatatan: {formatDate(today)}
+                  Tanggal pencatatan: {formatDate(selectedDate)}
                 </p>
 
                 <button
@@ -975,33 +988,38 @@ export default function CashDrawerPage() {
         </>
       )}
 
-      <div className="refresh-row">
-        <button onClick={loadData} disabled={busy}>
-          <RefreshCw size={15} />
-          Perbarui Data
-        </button>
-      </div>
+     
 
       <style jsx>{`
-        .cash-page {
-          display: flex;
-          flex-direction: column;
-          gap: 20px;
-          padding-bottom: 35px;
-          color: #26352c;
-          font-family: var(--font-dm-sans), sans-serif;
-        }
+        
+.cash-page {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 24px;
+  width: 100%;
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 0 20px 40px;
+  box-sizing: border-box;
+  color: #26352c;
+  font-family: var(--font-dm-sans), sans-serif;
+}
 
-        .cash-hero {
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          gap: 20px;
-          padding: 30px;
-          border: 1px solid #e5e9e1;
-          border-radius: 18px;
-          background: linear-gradient(120deg, #fff, #f3f7f1);
-        }
+.cash-hero {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  width: 100%;
+  min-height: 165px;
+  padding: 32px 36px;
+  box-sizing: border-box;
+  border: 1px solid #e5e9e1;
+  border-radius: 18px;
+  background: linear-gradient(120deg, #fff, #f3f7f1);
+}
+
 
         .eyebrow {
           color: #b99a62;
@@ -1025,17 +1043,42 @@ export default function CashDrawerPage() {
         }
 
         .date-chip {
-          display: flex;
-          align-items: center;
-          gap: 8px;
-          padding: 11px 14px;
-          border: 1px solid #e2e9df;
-          border-radius: 10px;
-          background: white;
-          color: #45614d;
-          font-size: 11px;
-          white-space: nowrap;
-        }
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-width: 205px;
+  height: 48px;
+  padding: 0 14px;
+  box-sizing: border-box;
+  border: 1px solid #e2e9df;
+  border-radius: 12px;
+  background: white;
+  color: #45614d;
+}
+
+.date-chip input {
+  width: 145px;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: #174b36;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.date-chip input {
+  width: 145px;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: #174b36;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
 
         .cash-panel {
           padding: 27px;
@@ -1045,10 +1088,13 @@ export default function CashDrawerPage() {
           box-shadow: 0 5px 20px rgba(24, 55, 37, 0.035);
         }
 
-        .opening-panel,
-        .closing-panel {
-          max-width: 650px;
-        }
+     .opening-panel,
+.closing-panel {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  box-sizing: border-box;
+}
 
         .panel-icon {
           display: grid;
@@ -1086,30 +1132,42 @@ export default function CashDrawerPage() {
         }
 
         .money-input {
-          display: flex;
-          align-items: center;
-          gap: 10px;
-          min-height: 49px;
-          padding: 0 14px;
-          border: 1px solid #dfe8df;
-          border-radius: 10px;
-          background: #fafcf9;
-        }
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 54px;
+  padding: 0 18px;
+  box-sizing: border-box;
+  border: 1px solid #dfe8df;
+  border-radius: 10px;
+  background: #fafcf9;
+}
 
-        .money-input span {
-          color: #78917e;
-          font-weight: 800;
-        }
+.money-input span {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  width: auto;
+  white-space: nowrap;
+  color: #78917e;
+  font-size: 16px;
+  font-weight: 800;
+  line-height: 1;
+}
 
-        .money-input input {
-          width: 100%;
-          border: 0;
-          outline: 0;
-          background: transparent;
-          color: #174b36;
-          font-size: 16px;
-          font-weight: 700;
-        }
+.money-input input {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: #174b36;
+  font-size: 16px;
+  font-weight: 700;
+}
 
         textarea {
           width: 100%;
@@ -1458,6 +1516,28 @@ export default function CashDrawerPage() {
           .expected-panel > strong {
             font-size: 25px;
           }
+            @media (max-width: 600px) {
+  .cash-page {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+
+  .cash-hero {
+    align-items: flex-start;
+    flex-direction: column;
+    padding: 22px;
+  }
+
+  .date-chip {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .opening-panel,
+  .closing-panel {
+    max-width: 100%;
+  }
+}
         }
       `}</style>
     </main>

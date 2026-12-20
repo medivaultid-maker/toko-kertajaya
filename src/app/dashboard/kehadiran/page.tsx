@@ -231,7 +231,7 @@ export default function AttendancePage() {
               </div>
               <h1 className="title">Kehadiran Karyawan</h1>
               <p className="subtitle">
-                Pantau kehadiran karyawan Toko Kertajaya pada sesi pagi dan
+                Pantau kehadiran karyawan Toko Rosyidah pada sesi pagi dan
                 sesi siang.
               </p>
             </div>
