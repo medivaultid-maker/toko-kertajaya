@@ -48,9 +48,10 @@ type IntakeItem = {
   productCode: string;
   name: string;
   brand: string;
-  quantity: string;
+    quantity: string;
   unit: string;
   purchasePrice: string;
+  purchaseUnit: string;
   supplierName: string;
   paidAmount: string;
   paymentMethod: PaymentMethod;
@@ -100,6 +101,7 @@ const emptyItem = (mode: PurchaseMode = "coded"): IntakeItem => ({
   quantity: "",
   unit: "",
   purchasePrice: "",
+    purchaseUnit: "",
   supplierName: "",
   paidAmount: "0",
   paymentMethod: "cash",
@@ -1677,7 +1679,7 @@ export default function KulakanPage() {
                     </div>
                   )}
               </>
-            ) : (
+                        ) : (
               <div className="field-grid">
                 <div className="field full">
                   <label>Nama Barang Curah</label>
@@ -1691,22 +1693,53 @@ export default function KulakanPage() {
                   />
 
                   <p className="hint">
-                    Barang curah hanya dicatat di riwayat kulakan dan tidak
-                    otomatis dibuat menjadi produk atau stok.
+                    Barang curah dapat dipecah menjadi beberapa produk
+                    berkode melalui menu Persetujuan Harga.
                   </p>
                 </div>
 
                 <div className="field">
                   <label>Satuan Pembelian</label>
 
-                  <input
-                    className="input"
-                    value={item.unit}
-                    onChange={(e) => update("unit", e.target.value)}
-                    placeholder="Contoh: kg, sak, karung"
+                  <select
+                    className="select"
+                    value={item.purchaseUnit}
+                    onChange={(e) => {
+  setItem((old) => ({
+    ...old,
+    purchaseUnit: e.target.value,
+    unit: e.target.value === "lainnya" ? "" : e.target.value,
+  }));
+  setError("");
+}}
                     required
-                  />
+                  >
+                    <option value="">Pilih satuan</option>
+                    <option value="kg">Kilogram (kg)</option>
+                    <option value="gram">Gram</option>
+                    <option value="pcs">Pcs</option>
+                    <option value="sak">Sak</option>
+                    <option value="karung">Karung</option>
+                    <option value="liter">Liter</option>
+                    <option value="ikat">Ikat</option>
+                    <option value="dus">Dus</option>
+                    <option value="lainnya">Lainnya</option>
+                  </select>
                 </div>
+
+                {item.purchaseUnit === "lainnya" && (
+  <div className="field">
+    <label>Satuan Lainnya</label>
+
+    <input
+      className="input"
+      value={item.unit}
+      onChange={(e) => update("unit", e.target.value)}
+      placeholder="Contoh: bal, ikat besar, atau meter"
+      required
+    />
+  </div>
+)}
               </div>
             )}
 
@@ -1740,8 +1773,8 @@ export default function KulakanPage() {
                   <input
                     className="input with-icon"
                     type="number"
-                    min="1"
-                    step={item.mode === "coded" ? "1" : "1"}
+                    min="0.001"
+step={item.mode === "coded" ? "1" : "any"}
                     value={item.quantity}
                     onChange={(e) => update("quantity", e.target.value)}
                     placeholder={

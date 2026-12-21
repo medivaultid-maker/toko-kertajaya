@@ -44,6 +44,12 @@ type Product = {
   name: string;
   brand: string;
   unit: string;
+  product_code?: string | null;
+  category_id?: string | null;
+};
+type Category = {
+  id: string;
+  name: string;
 };
 
 type ProfitType = "percent" | "nominal";
@@ -51,6 +57,35 @@ type ProfitType = "percent" | "nominal";
 type ProfitSetting = {
   type: ProfitType;
   value: string;
+};
+type LooseAllocation = {
+  id: string;
+  productMode: "existing" | "new";
+  productId: string;
+  productCode: string;
+  productName: string;
+  brand: string;
+  unit: string;
+  categoryId: string;
+  outputQuantity: string;
+  sourceQuantityPerUnit: string;
+  profitType: ProfitType;
+  profitValue: string;
+};
+type SavedLooseAllocation = {
+  id: string;
+  loose_intake_id: string;
+  product_id: string | null;
+  create_new_product: boolean;
+  new_product_code: string | null;
+  new_product_name: string | null;
+  new_product_brand: string | null;
+  new_product_unit: string | null;
+  new_category_id: string | null;
+  output_quantity: number;
+  source_quantity_per_unit: number;
+  profit_type: ProfitType;
+  profit_value: number;
 };
 type FinalizeResult = {
   success?: boolean;
@@ -73,19 +108,30 @@ const dateFormat = (value: string) =>
     month: "long",
     year: "numeric",
   });
+  const createEmptyAllocation = (): LooseAllocation => ({
+  id: crypto.randomUUID(),
+  productMode: "existing",
+  productId: "",
+  productCode: "",
+  productName: "",
+  brand: "",
+  unit: "pcs",
+  categoryId: "",
+  outputQuantity: "",
+  sourceQuantityPerUnit: "",
+  profitType: "percent",
+  profitValue: "",
+});
 
 export default function HargaPage() {
   const [supabase] = useState(() => createClient());
 
  const [intakes, setIntakes] = useState<Intake[]>([]);
 const [products, setProducts] = useState<Product[]>([]);
+const [categories, setCategories] = useState<Category[]>([]);
 
-const [looseProductChoices, setLooseProductChoices] = useState<
-  Record<string, string>
->({});
-
-const [looseNewBrands, setLooseNewBrands] = useState<
-  Record<string, string>
+const [looseAllocations, setLooseAllocations] = useState<
+  Record<string, LooseAllocation[]>
 >({});
 
   const [profitSettings, setProfitSettings] = useState<
@@ -95,6 +141,7 @@ const [looseNewBrands, setLooseNewBrands] = useState<
   const [isAdmin, setIsAdmin] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState("");
+  const [expandedDates, setExpandedDates] = useState<string[]>([]);
 
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -117,6 +164,31 @@ const totalCapital = intakes.reduce(
       Number(item.purchase_price || 0),
   0
 );
+const groupedIntakes = useMemo(() => {
+  const groups = new Map<string, Intake[]>();
+
+  intakes.forEach((intake) => {
+    const date = intake.purchase_date.slice(0, 10);
+
+    if (!groups.has(date)) {
+      groups.set(date, []);
+    }
+
+    groups.get(date)!.push(intake);
+  });
+
+  return Array.from(groups.entries()).sort(
+    ([dateA], [dateB]) => dateB.localeCompare(dateA)
+  );
+}, [intakes]);
+
+const toggleDate = (date: string) => {
+  setExpandedDates((old) =>
+    old.includes(date)
+      ? old.filter((item) => item !== date)
+      : [...old, date]
+  );
+};
 
 
   const getSetting = (intakeId: string): ProfitSetting =>
@@ -137,8 +209,155 @@ const totalCapital = intakes.reduce(
       },
     }));
   };
+  // Mengambil daftar alokasi suatu kulakan curah
+const getLooseAllocations = (intakeId: string) =>
+  looseAllocations[intakeId] || [];
 
+// Menambahkan baris alokasi baru
+const addLooseAllocation = (intakeId: string) => {
+  setLooseAllocations((old) => ({
+    ...old,
+    [intakeId]: [
+      ...(old[intakeId] || []),
+      createEmptyAllocation(),
+    ],
+  }));
+};
+
+// Mengubah data satu baris alokasi
+const updateLooseAllocation = (
+  intakeId: string,
+  allocationId: string,
+  updates: Partial<LooseAllocation>
+) => {
+  setLooseAllocations((old) => ({
+    ...old,
+    [intakeId]: (old[intakeId] || []).map((item) =>
+      item.id === allocationId
+        ? { ...item, ...updates }
+        : item
+    ),
+  }));
+};
+
+// Menghapus baris alokasi
+const removeLooseAllocation = (
+  intakeId: string,
+  allocationId: string
+) => {
+  setLooseAllocations((old) => ({
+    ...old,
+    [intakeId]: (old[intakeId] || []).filter(
+      (item) => item.id !== allocationId
+    ),
+  }));
+};
+// Menghitung total bahan sumber yang digunakan
+const getAllocatedSourceQuantity = (intakeId: string) => {
+  return getLooseAllocations(intakeId).reduce(
+    (total, allocation) => {
+      const outputQuantity = Number(
+        allocation.outputQuantity || 0
+      );
+
+      const sourcePerUnit = Number(
+        allocation.sourceQuantityPerUnit || 0
+      );
+
+      return total + outputQuantity * sourcePerUnit;
+    },
+    0
+  );
+};
+
+// Menghitung total modal hasil alokasi
+const getAllocatedCapital = (intakeId: string) => {
+  const intake = intakes.find(
+    (item) => item.id === intakeId
+  );
+
+  if (!intake) return 0;
+
+  return getLooseAllocations(intakeId).reduce(
+    (total, allocation) => {
+      const outputQuantity = Number(
+        allocation.outputQuantity || 0
+      );
+
+      const sourcePerUnit = Number(
+        allocation.sourceQuantityPerUnit || 0
+      );
+
+      const unitCost =
+        Number(intake.purchase_price || 0) *
+        sourcePerUnit;
+
+      return total + outputQuantity * unitCost;
+    },
+    0
+  );
+};
+
+// Menghitung biaya pokok per unit hasil alokasi
+const getAllocationUnitCost = (
+  intake: Intake,
+  allocation: LooseAllocation
+) => {
+  return (
+    Number(intake.purchase_price || 0) *
+    Number(allocation.sourceQuantityPerUnit || 0)
+  );
+};
   
+const isLooseAllocationComplete = (intake: Intake) => {
+  const allocations = getLooseAllocations(intake.id);
+
+  if (allocations.length === 0) return false;
+
+  const totalSource = getAllocatedSourceQuantity(intake.id);
+
+  const totalCapital = getAllocatedCapital(intake.id);
+
+  const expectedCapital =
+    Number(intake.quantity) *
+    Number(intake.purchase_price);
+
+  const sourceMatches =
+    Math.abs(totalSource - Number(intake.quantity)) < 0.000001;
+
+  const capitalMatches =
+    Math.abs(totalCapital - expectedCapital) < 0.01;
+
+  const rowsValid = allocations.every((allocation) => {
+    const outputQuantity = Number(allocation.outputQuantity);
+    const sourcePerUnit = Number(
+      allocation.sourceQuantityPerUnit
+    );
+    const profitValue = Number(allocation.profitValue);
+
+    return (
+      Number.isInteger(outputQuantity) &&
+      outputQuantity > 0 &&
+      Number.isFinite(sourcePerUnit) &&
+      sourcePerUnit > 0 &&
+      allocation.profitValue.trim() !== "" &&
+      Number.isFinite(profitValue) &&
+      profitValue >= 0 &&
+      (allocation.profitType !== "percent" ||
+        profitValue <= 1000) &&
+      (allocation.productMode === "existing"
+        ? Boolean(allocation.productId)
+        : Boolean(
+            allocation.productCode.trim() &&
+            allocation.productName.trim() &&
+            allocation.unit.trim()
+          ))
+    );
+  });
+
+  return sourceMatches && capitalMatches && rowsValid;
+};
+
 const loadData = useCallback(
   async (showLoading = true) => {
     if (showLoading) setLoading(true);
@@ -181,8 +400,12 @@ const loadData = useCallback(
       setIsAdmin(true);
       console.log("DEBUG ROLE PENGGUNA:", profile.role);
 
-      const [codedResult, looseResult, productsResult] =
-        await Promise.all([
+      const [
+  codedResult,
+  looseResult,
+  productsResult,
+  categoriesResult,
+] = await Promise.all([
           supabase
             .from("purchase_intakes")
             .select(
@@ -200,13 +423,71 @@ const loadData = useCallback(
             .order("created_at", { ascending: true }),
 
           supabase
-            .from("products")
-            .select("id, name, brand, unit"),
+  .from("products")
+  .select("id, name, brand, unit, product_code, category_id")
+  .eq("is_active", true)
+  .order("name", { ascending: true }),
+  supabase
+  .from("categories")
+  .select("id, name")
+  .eq("is_active", true)
+  .order("name", { ascending: true }),
         ]);
 
       if (codedResult.error) throw codedResult.error;
       if (looseResult.error) throw looseResult.error;
       if (productsResult.error) throw productsResult.error;
+      
+if (categoriesResult.error) throw categoriesResult.error;
+
+// Muat rancangan alokasi barang curah yang tersimpan.
+const looseIntakeIds = (looseResult.data || []).map(
+  (item) => item.id
+);
+
+if (looseIntakeIds.length > 0) {
+  const {
+    data: allocationData,
+    error: allocationError,
+  } = await supabase.rpc("get_loose_purchase_allocations", {
+    p_loose_intake_ids: looseIntakeIds,
+  });
+
+  if (allocationError) throw allocationError;
+
+  const savedAllocations =
+    (allocationData || []) as SavedLooseAllocation[];
+
+  const groupedAllocations: Record<string, LooseAllocation[]> = {};
+
+  savedAllocations.forEach((item) => {
+    if (!groupedAllocations[item.loose_intake_id]) {
+      groupedAllocations[item.loose_intake_id] = [];
+    }
+
+    groupedAllocations[item.loose_intake_id].push({
+      id: item.id,
+      productMode: item.create_new_product ? "new" : "existing",
+      productId: item.product_id || "",
+      productCode: item.new_product_code || "",
+      productName: item.new_product_name || "",
+      brand: item.new_product_brand || "",
+      unit: item.new_product_unit || "pcs",
+      categoryId: item.new_category_id || "",
+      outputQuantity: String(item.output_quantity),
+      sourceQuantityPerUnit: String(item.source_quantity_per_unit),
+      profitType: item.profit_type,
+      profitValue: String(item.profit_value),
+    });
+  });
+
+  setLooseAllocations(groupedAllocations);
+} else {
+  setLooseAllocations({});
+}
+
+setCategories((categoriesResult.data || []) as Category[]);
+
       console.log("DEBUG KULAKAN BERKODE:", codedResult.data);
 console.log("DEBUG ERROR KULAKAN:", codedResult.error);
 console.log("DEBUG PRODUK:", productsResult.data);
@@ -276,7 +557,205 @@ console.log("DEBUG PRODUK:", productsResult.data);
   }, [loadData]);
 
  
+
+
+async function saveLooseDraft(intake: Intake) {
+  if (!isLooseAllocationComplete(intake)) {
+    setError(
+      "Rancangan belum lengkap. Periksa jumlah bahan, modal, produk, dan keuntungan setiap alokasi."
+    );
+    return;
+  }
+
+  const allocations = getLooseAllocations(intake.id);
+
+  setBusyId(intake.id);
+  setError("");
+  setMessage("");
+
+  try {
+    const payload = allocations.map((allocation) => ({
+      create_new_product: allocation.productMode === "new",
+      product_id:
+        allocation.productMode === "existing"
+          ? allocation.productId
+          : null,
+      new_product_code:
+        allocation.productMode === "new"
+          ? allocation.productCode.trim()
+          : null,
+      new_product_name:
+        allocation.productMode === "new"
+          ? allocation.productName.trim()
+          : null,
+      new_product_brand:
+        allocation.productMode === "new"
+          ? allocation.brand.trim()
+          : "",
+      new_product_unit:
+        allocation.productMode === "new"
+          ? allocation.unit.trim()
+          : null,
+      new_category_id:
+        allocation.productMode === "new" && allocation.categoryId
+          ? allocation.categoryId
+          : null,
+      output_quantity: Number(allocation.outputQuantity),
+      source_quantity_per_unit: Number(
+        allocation.sourceQuantityPerUnit
+      ),
+      profit_type: allocation.profitType,
+      profit_value: Number(allocation.profitValue),
+    }));
+
+    const { data, error: rpcError } = await supabase.rpc(
+      "save_loose_purchase_allocations",
+      {
+        p_loose_intake_id: intake.id,
+        p_allocations: payload,
+      }
+    );
+
+    if (rpcError) throw new Error(rpcError.message);
+
+    const result = data as {
+      success?: boolean;
+      message?: string;
+    } | null;
+
+    if (!result || result.success !== true) {
+      throw new Error(
+        result?.message || "Gagal menyimpan rancangan."
+      );
+    }
+
+    setMessage(
+      `Rancangan pembagian "${intake.product_name}" berhasil disimpan.`
+    );
+  } catch (e) {
+    setError(
+      e instanceof Error
+        ? e.message
+        : "Gagal menyimpan rancangan pembagian."
+    );
+  } finally {
+    setBusyId("");
+  }
+}
+
+
 async function approve(intake: Intake) {
+  if (intake.kind === "loose") {
+    if (!isLooseAllocationComplete(intake)) {
+      setError(
+        "Pembagian belum lengkap. Periksa jumlah bahan, modal, produk, dan keuntungan setiap alokasi."
+      );
+      return;
+    }
+
+    const allocations = getLooseAllocations(intake.id);
+
+    setBusyId(intake.id);
+    setError("");
+    setMessage("");
+
+    try {
+      const payload = allocations.map((allocation) => ({
+        create_new_product: allocation.productMode === "new",
+        product_id:
+          allocation.productMode === "existing"
+            ? allocation.productId
+            : null,
+        new_product_code:
+          allocation.productMode === "new"
+            ? allocation.productCode.trim()
+            : null,
+        new_product_name:
+          allocation.productMode === "new"
+            ? allocation.productName.trim()
+            : null,
+        new_product_brand:
+          allocation.productMode === "new"
+            ? allocation.brand.trim()
+            : "",
+        new_product_unit:
+          allocation.productMode === "new"
+            ? allocation.unit.trim()
+            : null,
+        new_category_id:
+          allocation.productMode === "new" &&
+          allocation.categoryId
+            ? allocation.categoryId
+            : null,
+        output_quantity: Number(allocation.outputQuantity),
+        source_quantity_per_unit: Number(
+          allocation.sourceQuantityPerUnit
+        ),
+        profit_type: allocation.profitType,
+        profit_value: Number(allocation.profitValue),
+      }));
+
+      // 1. Simpan rancangan alokasi ke database.
+      const { data: saveData, error: saveError } =
+        await supabase.rpc("save_loose_purchase_allocations", {
+          p_loose_intake_id: intake.id,
+          p_allocations: payload,
+        });
+
+      if (saveError) throw new Error(saveError.message);
+
+      const saveResult = saveData as {
+        success?: boolean;
+        message?: string;
+      } | null;
+
+      if (!saveResult || saveResult.success !== true) {
+        throw new Error(
+          saveResult?.message || "Gagal menyimpan rancangan alokasi."
+        );
+      }
+
+      // 2. Finalisasi alokasi dan perbarui produk serta stok.
+      const { data: finalizeData, error: finalizeError } =
+        await supabase.rpc("finalize_loose_purchase_allocation", {
+          p_loose_intake_id: intake.id,
+        });
+
+      if (finalizeError) throw new Error(finalizeError.message);
+
+      const result = finalizeData as FinalizeResult | null;
+
+      if (!result || result.success !== true) {
+        throw new Error(
+          result?.message || "Finalisasi alokasi tidak berhasil."
+        );
+      }
+
+      setMessage(
+        `Kulakan curah "${intake.product_name}" berhasil disetujui. ${allocations.length} produk hasil pembagian telah diproses.`
+      );
+
+      setLooseAllocations((old) => {
+        const next = { ...old };
+        delete next[intake.id];
+        return next;
+      });
+
+      await loadData(false);
+    } catch (e) {
+      setError(
+        e instanceof Error
+          ? e.message
+          : "Gagal menyetujui alokasi barang curah."
+      );
+    } finally {
+      setBusyId("");
+    }
+
+    return;
+  }
+
+
   const setting = getSetting(intake.id);
   const rawValue = setting.value;
 
@@ -297,7 +776,10 @@ async function approve(intake: Intake) {
     return;
   }
 
-  if (setting.type === "nominal" && profitValue > 1000000000) {
+  if (
+    setting.type === "nominal" &&
+    profitValue > 1000000000
+  ) {
     setError("Nominal keuntungan terlalu besar.");
     return;
   }
@@ -307,43 +789,7 @@ async function approve(intake: Intake) {
     return;
   }
 
-  // Validasi khusus kulakan curah
-  let selectedProduct: Product | undefined;
-  let createNewProduct = false;
-
-  if (intake.kind === "loose") {
-    const selectedId = looseProductChoices[intake.id];
-
-    if (!selectedId) {
-      setError("Pilih produk tujuan atau pilih buat produk baru.");
-      return;
-    }
-
-    createNewProduct = selectedId === "__new__";
-
-    if (!createNewProduct) {
-      selectedProduct = products.find(
-        (product) => product.id === selectedId
-      );
-
-      if (!selectedProduct) {
-        setError("Produk yang dipilih tidak ditemukan.");
-        return;
-      }
-
-      if (
-        selectedProduct.unit.trim().toLowerCase() !==
-        intake.unit.trim().toLowerCase()
-      ) {
-        setError(
-          `Satuan produk ${selectedProduct.name} (${selectedProduct.unit}) tidak cocok dengan satuan kulakan (${intake.unit}).`
-        );
-        return;
-      }
-    }
-  }
-
-  if (intake.kind === "coded" && !intake.product_id) {
+  if (!intake.product_id) {
     setError("Produk kulakan tidak ditemukan.");
     return;
   }
@@ -353,46 +799,22 @@ async function approve(intake: Intake) {
   setMessage("");
 
   try {
-   let data: FinalizeResult | null = null;
-let rpcError: { message: string } | null = null;
-    
-
-    if (intake.kind === "coded") {
-      const result = await supabase.rpc(
-        "finalize_purchase_intake",
-        {
-          p_intake_id: intake.id,
-          p_profit_type: setting.type,
-          p_profit_value: profitValue,
-        }
-      );
-
-      data = result.data as FinalizeResult | null;
-      rpcError = result.error;
-    } else {
-      const result = await supabase.rpc(
-        "finalize_loose_purchase_intake",
-        {
-          p_loose_intake_id: intake.id,
-          p_product_id: createNewProduct
-            ? null
-            : selectedProduct!.id,
-          p_create_new_product: createNewProduct,
-          p_new_brand: looseNewBrands[intake.id] || "",
-          p_profit_type: setting.type,
-          p_profit_value: profitValue,
-        }
-      );
-
-      data = result.data;
-      rpcError = result.error;
-    }
+    const { data, error: rpcError } = await supabase.rpc(
+      "finalize_purchase_intake",
+      {
+        p_intake_id: intake.id,
+        p_profit_type: setting.type,
+        p_profit_value: profitValue,
+      }
+    );
 
     if (rpcError) throw new Error(rpcError.message);
 
-    if (!data || data.success !== true) {
+    const result = data as FinalizeResult | null;
+
+    if (!result || result.success !== true) {
       throw new Error(
-        data?.message || "Persetujuan harga tidak berhasil."
+        result?.message || "Persetujuan harga tidak berhasil."
       );
     }
 
@@ -401,27 +823,15 @@ let rpcError: { message: string } | null = null;
         ? `${profitValue}%`
         : rupiah(profitValue);
 
-    const stock = Number(data.stock_quantity || 0);
+    const stock = Number(result.stock_quantity || 0);
 
     setMessage(
       `Harga berhasil disetujui. Keuntungan ${methodLabel}. Harga jual: ${rupiah(
-        Number(data.selling_price)
+        Number(result.selling_price)
       )}. Stok sekarang: ${stock.toLocaleString("id-ID")} unit.`
     );
 
     setProfitSettings((old) => {
-      const next = { ...old };
-      delete next[intake.id];
-      return next;
-    });
-
-    setLooseProductChoices((old) => {
-      const next = { ...old };
-      delete next[intake.id];
-      return next;
-    });
-
-    setLooseNewBrands((old) => {
       const next = { ...old };
       delete next[intake.id];
       return next;
@@ -438,6 +848,7 @@ let rpcError: { message: string } | null = null;
     setBusyId("");
   }
 }
+
 
   if (loading) {
     return (
@@ -582,390 +993,937 @@ let rpcError: { message: string } | null = null;
           </article>
         </section>
 
-        {/* PENDING LIST */}
-        <section className="price-section">
-          <div className="price-section-heading">
-            <div>
-              <div className="price-section-eyebrow">
-                <Receipt size={13} />
-                PRICE MANAGEMENT
+        
+{/* PENDING LIST */}
+<section className="price-section">
+  <div className="price-section-heading">
+    <div>
+      <div className="price-section-eyebrow">
+        <Receipt size={13} />
+        PRICE MANAGEMENT
+      </div>
+      <h2>Barang Menunggu Harga</h2>
+      <p>
+        Tentukan keuntungan untuk setiap barang menggunakan
+        persentase atau nominal rupiah.
+      </p>
+    </div>
+
+    <span className="price-pending-count">
+      <span />
+      {intakes.length} menunggu
+    </span>
+  </div>
+
+  {intakes.length === 0 ? (
+    <div className="price-empty">
+      <div className="price-empty-icon">
+        <BadgeCheck size={32} />
+      </div>
+      <h3>Semua harga sudah ditetapkan</h3>
+      <p>
+        Belum ada barang kulakan yang menunggu persetujuan harga.
+      </p>
+    </div>
+  ) : (
+    <div className="price-date-groups">
+      {groupedIntakes.map(([date, dateIntakes]) => {
+        const isExpanded = expandedDates.includes(date);
+
+        const dateUnits = dateIntakes.reduce(
+          (sum, item) => sum + Number(item.quantity || 0),
+          0
+        );
+
+        const dateCapital = dateIntakes.reduce(
+          (sum, item) =>
+            sum +
+            Number(item.quantity || 0) *
+              Number(item.purchase_price || 0),
+          0
+        );
+
+        return (
+          <div className="price-date-group" key={date}>
+            <button
+              type="button"
+              className={`price-date-toggle ${
+                isExpanded ? "expanded" : ""
+              }`}
+              onClick={() => toggleDate(date)}
+              aria-expanded={isExpanded}
+            >
+              <div className="price-date-info">
+                <div className="price-date-icon">
+                  <CalendarDays size={20} />
+                </div>
+
+                <div>
+                  <strong>{dateFormat(date)}</strong>
+                  <span>
+                    {dateIntakes.length.toLocaleString("id-ID")} barang
+                    {" · "}
+                    {dateUnits.toLocaleString("id-ID")} unit
+                  </span>
+                </div>
               </div>
-              <h2>Barang Menunggu Harga</h2>
-              <p>
-                Tentukan keuntungan untuk setiap barang menggunakan
-                persentase atau nominal rupiah.
-              </p>
-            </div>
 
-            <span className="price-pending-count">
-              <span />
-              {intakes.length} menunggu
-            </span>
-          </div>
+              <div className="price-date-right">
+                <span className="price-date-capital">
+                  {rupiah(dateCapital)}
+                </span>
 
-          {/* EMPTY */}
-          {intakes.length === 0 ? (
-            <div className="price-empty">
-              <div className="price-empty-icon">
-                <BadgeCheck size={32} />
+                <span className="price-date-count">
+                  {dateIntakes.length}
+                </span>
+
+                <span className="price-date-chevron">
+                  <ArrowLeft size={17} />
+                </span>
               </div>
-              <h3>Semua harga sudah ditetapkan</h3>
-              <p>
-                Belum ada barang kulakan yang menunggu persetujuan harga.
-              </p>
-            </div>
-          ) : (
-            <div className="price-list">
-              {intakes.map((intake) => {
-                const product = intake.product_id
-  ? productMap.get(intake.product_id)
-  : undefined;
-                const setting = getSetting(intake.id);
+            </button>
 
-                const rawValue = setting.value;
-                const profitValue = Number(rawValue);
+            {isExpanded && (
+              <div className="price-list">
+                {dateIntakes.map((intake) => {
+                  const product = intake.product_id
+                    ? productMap.get(intake.product_id)
+                    : undefined;
 
-                const hasValue =
-                  rawValue.trim() !== "" &&
-                  Number.isFinite(profitValue) &&
-                  profitValue >= 0 &&
-                  (setting.type !== "percent" || profitValue <= 1000);
+                  const setting = getSetting(intake.id);
+                  const rawValue = setting.value;
+                  const profitValue = Number(rawValue);
 
-                const purchasePrice = Number(intake.purchase_price || 0);
-                const quantity = Number(intake.quantity || 0);
+                  const hasValue =
+                    rawValue.trim() !== "" &&
+                    Number.isFinite(profitValue) &&
+                    profitValue >= 0 &&
+                    (setting.type !== "percent" ||
+                      profitValue <= 1000) &&
+                    (setting.type !== "nominal" ||
+                      profitValue <= 1000000000);
 
-                const estimatedPrice = hasValue
-                  ? setting.type === "percent"
-                    ? Math.round(
-                        purchasePrice * (1 + profitValue / 100)
-                      )
-                    : Math.round(purchasePrice + profitValue)
-                  : null;
+                  const purchasePrice = Number(
+                    intake.purchase_price || 0
+                  );
 
-                const profit =
-                  estimatedPrice !== null
-                    ? estimatedPrice - purchasePrice
+                  const quantity = Number(intake.quantity || 0);
+
+                  const estimatedPrice = hasValue
+                    ? setting.type === "percent"
+                      ? Math.round(
+                          purchasePrice *
+                            (1 + profitValue / 100)
+                        )
+                      : Math.round(
+                          purchasePrice + profitValue
+                        )
                     : null;
 
-                const isBusy = busyId === intake.id;
+                  const profit =
+                    estimatedPrice !== null
+                      ? estimatedPrice - purchasePrice
+                      : null;
 
-                return (
-                  <article className="price-item-card" key={intake.id}>
-                    {/* PRODUCT TITLE */}
-                    <div className="price-item-header">
-                      <div className="price-item-identity">
-                        <div className="price-product-icon">
-                          <Package size={22} />
-                        </div>
-                        <div>
-                          <span className="price-item-overline">
-                            DETAIL BARANG KULAKAN
-                          </span>
-                          <h3>{intake.product_name}</h3>
-                          <p>
-  <Tag size={13} />
-  {intake.kind === "loose"
-    ? `Kulakan Curah${intake.supplier_name ? ` · ${intake.supplier_name}` : ""}`
-    : intake.brand || "Merek tidak tersedia"}
-</p>
-                        </div>
-                      </div>
+                  const isBusy = busyId === intake.id;
 
-                      <span className="price-status">
-                        <span />
-                        Menunggu harga
-                      </span>
-                    </div>
-
-                    {/* PURCHASE DETAILS */}
-                    <div className="price-detail-grid">
-                      <div className="price-detail">
-                        <span>Harga kulakan / unit</span>
-                        <strong>{rupiah(purchasePrice)}</strong>
-                      </div>
-
-                      <div className="price-detail">
-                        <span>Jumlah kulakan</span>
-                        <strong>
-                          {quantity.toLocaleString("id-ID")} unit
-                        </strong>
-                      </div>
-
-                      <div className="price-detail">
-                        <span>Tanggal kulakan</span>
-                        <strong>
-                          <CalendarDays size={14} />
-                          {dateFormat(intake.purchase_date)}
-                        </strong>
-                      </div>
-
-                      <div className="price-detail">
-                        <span>Total modal barang</span>
-                        <strong className="price-detail-total">
-                          {rupiah(purchasePrice * quantity)}
-                        </strong>
-                      </div>
-                    </div>
-
-                    {/* PILIH PRODUK UNTUK KULAKAN CURAH */}
-{intake.kind === "loose" && (
-  <div style={{ marginBottom: 20 }}>
-    <label
-      htmlFor={`product-${intake.id}`}
-      style={{
-        display: "block",
-        fontWeight: 600,
-        marginBottom: 8,
-      }}
-    >
-      Hubungkan ke Barang
-    </label>
-
-    <select
-      id={`product-${intake.id}`}
-      value={looseProductChoices[intake.id] || ""}
-      onChange={(e) =>
-        setLooseProductChoices((old) => ({
-          ...old,
-          [intake.id]: e.target.value,
-        }))
-      }
-      disabled={isBusy}
-      style={{
-        width: "100%",
-        padding: 12,
-        borderRadius: 10,
-        border: "1px solid #d1d5db",
-      }}
-    >
-      <option value="">-- Pilih barang --</option>
-
-      {products.map((item) => (
-        <option key={item.id} value={item.id}>
-          {item.name} — {item.brand || "Tanpa merek"} — {item.unit}
-        </option>
-      ))}
-
-      <option value="__new__">+ Buat Barang Baru</option>
-    </select>
-
-    {looseProductChoices[intake.id] === "__new__" && (
-      <div style={{ marginTop: 12 }}>
-        <label
-          htmlFor={`brand-${intake.id}`}
-          style={{
-            display: "block",
-            fontWeight: 600,
-            marginBottom: 8,
-          }}
-        >
-          Merek Barang Baru
-        </label>
-
-        <input
-          id={`brand-${intake.id}`}
-          type="text"
-          placeholder="Masukkan merek barang"
-          value={looseNewBrands[intake.id] || ""}
-          onChange={(e) =>
-            setLooseNewBrands((old) => ({
-              ...old,
-              [intake.id]: e.target.value,
-            }))
-          }
-          disabled={isBusy}
-          style={{
-            width: "100%",
-            padding: 12,
-            borderRadius: 10,
-            border: "1px solid #d1d5db",
-          }}
-        />
-      </div>
-    )}
-  </div>
-)}
-
-                    {/* PRICE SETTING */}
-                    <div className="price-setting-grid">
-                      <div className="price-markup-panel">
-                        <div className="price-panel-heading">
-                          <div className="price-panel-icon">
-                            <TrendingUp size={18} />
+                  return (
+                    <article
+                      className="price-item-card"
+                      key={intake.id}
+                    >
+                      <div className="price-item-header">
+                        <div className="price-item-identity">
+                          <div className="price-product-icon">
+                            <Package size={22} />
                           </div>
+
                           <div>
-                            <h4>Tentukan Keuntungan</h4>
+                            <span className="price-item-overline">
+                              DETAIL BARANG KULAKAN
+                            </span>
+
+                            <h3>{intake.product_name}</h3>
+
                             <p>
-                              Pilih metode keuntungan untuk barang ini.
+                              <Tag size={13} />
+                              {intake.kind === "loose"
+                                ? `Kulakan Curah${
+                                    intake.supplier_name
+                                      ? ` · ${intake.supplier_name}`
+                                      : ""
+                                  }`
+                                : intake.brand ||
+                                  "Merek tidak tersedia"}
                             </p>
                           </div>
                         </div>
 
-                        {/* PROFIT TYPE */}
-                        <div className="price-profit-type">
-                          <button
-                            type="button"
-                            className={
-                              setting.type === "percent"
-                                ? "price-profit-type-button active"
-                                : "price-profit-type-button"
-                            }
-                            onClick={() =>
-                              updateSetting(intake.id, {
-                                type: "percent",
-                                value: "",
-                              })
-                            }
-                            disabled={isBusy}
-                          >
-                            Persentase (%)
-                          </button>
-
-                          <button
-                            type="button"
-                            className={
-                              setting.type === "nominal"
-                                ? "price-profit-type-button active"
-                                : "price-profit-type-button"
-                            }
-                            onClick={() =>
-                              updateSetting(intake.id, {
-                                type: "nominal",
-                                value: "",
-                              })
-                            }
-                            disabled={isBusy}
-                          >
-                            Nominal (Rp)
-                          </button>
-                        </div>
-
-                        <label htmlFor={`profit-${intake.id}`}>
-                          {setting.type === "percent"
-                            ? "Persentase keuntungan"
-                            : "Nominal keuntungan per unit"}
-                        </label>
-
-                        <div className="price-percent-input">
-                          {setting.type === "nominal" && (
-                            <span>Rp</span>
-                          )}
-
-                          <input
-                            id={`profit-${intake.id}`}
-                            type="number"
-                            min="0"
-                            max={
-                              setting.type === "percent"
-                                ? "1000"
-                                : "1000000000"
-                            }
-                            step={
-                              setting.type === "percent" ? "0.1" : "100"
-                            }
-                            placeholder={
-                              setting.type === "percent"
-                                ? "Contoh: 20"
-                                : "Contoh: 5000"
-                            }
-                            value={rawValue}
-                            onChange={(e) =>
-                              updateSetting(intake.id, {
-                                value: e.target.value,
-                              })
-                            }
-                            disabled={isBusy}
-                          />
-
-                          {setting.type === "percent" && <span>%</span>}
-                        </div>
-
-                        <small>
-                          {setting.type === "percent"
-                            ? "Keuntungan dihitung berdasarkan persentase dari harga kulakan."
-                            : "Nominal keuntungan ditambahkan langsung ke harga kulakan setiap unit."}
-                        </small>
+                        <span className="price-status">
+                          <span />
+                          Menunggu harga
+                        </span>
                       </div>
 
-                      {/* PRICE PREVIEW */}
-                      <div className="price-preview-panel">
-                        <div className="price-preview-heading">
-                          <Calculator size={17} />
-                          ESTIMASI HARGA JUAL / UNIT
-                        </div>
-
-                        <strong className="price-preview-value">
-                          {estimatedPrice === null
-                            ? "Rp —"
-                            : rupiah(estimatedPrice)}
-                        </strong>
-
-                        <div className="price-preview-divider" />
-
-                        <div className="price-preview-profit">
-                          <span>Keuntungan per unit</span>
+                      <div className="price-detail-grid">
+                        <div className="price-detail">
+                          <span>Harga kulakan / unit</span>
                           <strong>
-                            {profit === null ? "—" : rupiah(profit)}
+                            {rupiah(purchasePrice)}
                           </strong>
                         </div>
 
-                        {estimatedPrice !== null && (
+                        <div className="price-detail">
+                          <span>Jumlah kulakan</span>
+                          <strong>
+                            {quantity.toLocaleString("id-ID")} unit
+                          </strong>
+                        </div>
+
+                        <div className="price-detail">
+                          <span>Tanggal kulakan</span>
+                          <strong>
+                            <CalendarDays size={14} />
+                            {dateFormat(intake.purchase_date)}
+                          </strong>
+                        </div>
+
+                        <div className="price-detail">
+                          <span>Total modal barang</span>
+                          <strong className="price-detail-total">
+                            {rupiah(purchasePrice * quantity)}
+                          </strong>
+                        </div>
+                      </div>
+
+                    {intake.kind === "coded" && (
+                      <div className="price-setting-grid">
+                        <div className="price-markup-panel">
+                          <div className="price-panel-heading">
+                            <div className="price-panel-icon">
+                              <TrendingUp size={18} />
+                            </div>
+
+                            <div>
+                              <h4>Tentukan Keuntungan</h4>
+                              <p>
+                                Pilih metode keuntungan untuk barang ini.
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="price-profit-type">
+                            <button
+                              type="button"
+                              className={
+                                setting.type === "percent"
+                                  ? "price-profit-type-button active"
+                                  : "price-profit-type-button"
+                              }
+                              onClick={() =>
+                                updateSetting(intake.id, {
+                                  type: "percent",
+                                  value: "",
+                                })
+                              }
+                              disabled={isBusy}
+                            >
+                              Persentase (%)
+                            </button>
+
+                            <button
+                              type="button"
+                              className={
+                                setting.type === "nominal"
+                                  ? "price-profit-type-button active"
+                                  : "price-profit-type-button"
+                              }
+                              onClick={() =>
+                                updateSetting(intake.id, {
+                                  type: "nominal",
+                                  value: "",
+                                })
+                              }
+                              disabled={isBusy}
+                            >
+                              Nominal (Rp)
+                            </button>
+                          </div>
+
+                          <label htmlFor={`profit-${intake.id}`}>
+                            {setting.type === "percent"
+                              ? "Persentase keuntungan"
+                              : "Nominal keuntungan per unit"}
+                          </label>
+
+                          <div className="price-percent-input">
+                            {setting.type === "nominal" && (
+                              <span>Rp</span>
+                            )}
+
+                            <input
+                              id={`profit-${intake.id}`}
+                              type="number"
+                              min="0"
+                              max={
+                                setting.type === "percent"
+                                  ? "1000"
+                                  : "1000000000"
+                              }
+                              step={
+                                setting.type === "percent"
+                                  ? "0.1"
+                                  : "100"
+                              }
+                              placeholder={
+                                setting.type === "percent"
+                                  ? "Contoh: 20"
+                                  : "Contoh: 5000"
+                              }
+                              value={rawValue}
+                              onChange={(e) =>
+                                updateSetting(intake.id, {
+                                  value: e.target.value,
+                                })
+                              }
+                              disabled={isBusy}
+                            />
+                            
+                            {setting.type === "percent" && (
+                              <span>%</span>
+                            )}
+                          </div>
+
+                          <small>
+                            {setting.type === "percent"
+                              ? "Keuntungan dihitung berdasarkan persentase dari harga kulakan."
+                              : "Nominal keuntungan ditambahkan langsung ke harga kulakan setiap unit."}
+                          </small>
+                        </div>
+
+                        <div className="price-preview-panel">
+                          <div className="price-preview-heading">
+                            <Calculator size={17} />
+                            ESTIMASI HARGA JUAL / UNIT
+                          </div>
+
+                          <strong className="price-preview-value">
+                            {estimatedPrice === null
+                              ? "Rp —"
+                              : rupiah(estimatedPrice)}
+                          </strong>
+
+                          <div className="price-preview-divider" />
+
                           <div className="price-preview-profit">
-                            <span>Keuntungan seluruh kulakan</span>
+                            <span>Keuntungan per unit</span>
                             <strong>
-                              {rupiah(profitValue >= 0 ? profit! * quantity : 0)}
+                              {profit === null
+                                ? "—"
+                                : rupiah(profit)}
                             </strong>
                           </div>
-                        )}
-                      </div>
-                    </div>
 
-                    {/* ACTION */}
-                    <div className="price-item-footer">
-                      <div className="price-item-note">
-                        <AlertCircle size={15} />
-                        Harga jual dan stok diperbarui setelah disetujui.
+                          {estimatedPrice !== null && (
+                            <div className="price-preview-profit">
+                              <span>
+                                Keuntungan seluruh kulakan
+                              </span>
+                              <strong>
+                                {rupiah(
+                                  profitValue >= 0
+                                    ? profit! * quantity
+                                    : 0
+                                )}
+                              </strong>
+                            </div>
+                          )}
+                        </div>
                       </div>
+                      )}
 
-                      <button
-                        type="button"
-                        className="price-button price-approve-button"
-                        disabled={
-                          busyId !== "" ||
-                          !hasValue ||
-                          purchasePrice <= 0 ||
-                          !product
-                        }
-                        onClick={() => void approve(intake)}
-                      >
-                        {isBusy ? (
-                          <>
-                            <LoaderCircle
-                              size={17}
-                              className="price-spin"
-                            />
-                            Memproses...
-                          </>
-                        ) : (
-                          <>
-                            <CheckCircle2 size={17} />
-                            Setujui Harga
-                          </>
-                        )}
-                      </button>
-                    </div>
-                  </article>
-                );
-              })}
+
+{intake.kind === "loose" && (
+  <div
+    style={{
+      marginBottom: 24,
+      padding: 18,
+      border: "1px solid #dbe3dc",
+      borderRadius: 14,
+      background: "#f8faf8",
+    }}
+  >
+    <div
+      style={{
+        display: "flex",
+        justifyContent: "space-between",
+        alignItems: "center",
+        gap: 12,
+        marginBottom: 16,
+      }}
+    >
+      <div>
+        <h4 style={{ margin: 0 }}>Pembagian Barang Curah</h4>
+        <p style={{ margin: "5px 0 0", fontSize: 13, color: "#64748b" }}>
+          Bagi hasil kulakan menjadi satu atau beberapa produk.
+        </p>
+      </div>
+
+      
+<div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+  <button
+    type="button"
+    className="price-button price-button-outline"
+    onClick={() => void saveLooseDraft(intake)}
+    disabled={isBusy || !isLooseAllocationComplete(intake)}
+  >
+    Simpan Rancangan
+  </button>
+
+  <button
+    type="button"
+    className="price-button price-button-primary"
+    onClick={() => addLooseAllocation(intake.id)}
+    disabled={isBusy}
+  >
+    + Tambah Produk
+  </button>
+</div>
+
+    </div>
+
+    {getLooseAllocations(intake.id).length === 0 ? (
+      <p style={{ fontSize: 13, color: "#64748b" }}>
+        Belum ada produk hasil pembagian. Klik Tambah Produk untuk memulai.
+      </p>
+    ) : (
+      getLooseAllocations(intake.id).map((allocation, index) => (
+        <div
+          key={allocation.id}
+          style={{
+            background: "#fff",
+            border: "1px solid #e2e8f0",
+            borderRadius: 12,
+            padding: 16,
+            marginBottom: 14,
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              marginBottom: 14,
+            }}
+          >
+            <strong>Produk Alokasi #{index + 1}</strong>
+
+            <button
+              type="button"
+              onClick={() =>
+                removeLooseAllocation(intake.id, allocation.id)
+              }
+              disabled={isBusy}
+              style={{
+                border: "none",
+                background: "transparent",
+                color: "#dc2626",
+                cursor: "pointer",
+              }}
+            >
+              Hapus
+            </button>
+          </div>
+
+          <label style={{ display: "block", marginBottom: 6 }}>
+            Jenis produk
+          </label>
+
+          <select
+            value={allocation.productMode}
+            onChange={(e) =>
+              updateLooseAllocation(intake.id, allocation.id, {
+                productMode: e.target.value as "existing" | "new",
+                productId: "",
+                productCode: "",
+                productName: "",
+                brand: "",
+                unit: "pcs",
+                categoryId: "",
+              })
+            }
+            disabled={isBusy}
+            style={{ width: "100%", padding: 10, marginBottom: 14 }}
+          >
+            <option value="existing">Gunakan produk yang sudah ada</option>
+            <option value="new">Buat produk baru</option>
+          </select>
+
+          {allocation.productMode === "existing" ? (
+            <>
+              <label style={{ display: "block", marginBottom: 6 }}>
+                Pilih produk
+              </label>
+
+              <select
+                value={allocation.productId}
+                onChange={(e) =>
+                  updateLooseAllocation(intake.id, allocation.id, {
+                    productId: e.target.value,
+                  })
+                }
+                disabled={isBusy}
+                style={{ width: "100%", padding: 10, marginBottom: 14 }}
+              >
+                <option value="">-- Pilih produk --</option>
+                {products.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.product_code
+                      ? `${item.product_code} · `
+                      : ""}
+                    {item.name}
+                    {item.brand ? ` (${item.brand})` : ""}
+                  </option>
+                ))}
+              </select>
+            </>
+          ) : (
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
+                gap: 12,
+                marginBottom: 14,
+              }}
+            >
+              <div>
+                <label>Kode produk</label>
+                <input
+                  value={allocation.productCode}
+                  onChange={(e) =>
+                    updateLooseAllocation(intake.id, allocation.id, {
+                      productCode: e.target.value,
+                    })
+                  }
+                  placeholder="Masukkan kode produk"
+                  disabled={isBusy}
+                  style={{ width: "100%", padding: 10 }}
+                />
+              </div>
+
+              <div>
+                <label>Nama produk</label>
+                <input
+                  value={allocation.productName}
+                  onChange={(e) =>
+                    updateLooseAllocation(intake.id, allocation.id, {
+                      productName: e.target.value,
+                    })
+                  }
+                  placeholder="Nama produk"
+                  disabled={isBusy}
+                  style={{ width: "100%", padding: 10 }}
+                />
+              </div>
+
+              <div>
+                <label>Merek</label>
+                <input
+                  value={allocation.brand}
+                  onChange={(e) =>
+                    updateLooseAllocation(intake.id, allocation.id, {
+                      brand: e.target.value,
+                    })
+                  }
+                  placeholder="Opsional"
+                  disabled={isBusy}
+                  style={{ width: "100%", padding: 10 }}
+                />
+              </div>
+
+              <div>
+                <label>Satuan produk</label>
+                <input
+                  value={allocation.unit}
+                  onChange={(e) =>
+                    updateLooseAllocation(intake.id, allocation.id, {
+                      unit: e.target.value,
+                    })
+                  }
+                  placeholder="pcs, pack, bungkus"
+                  disabled={isBusy}
+                  style={{ width: "100%", padding: 10 }}
+                />
+              </div>
+
+              <div>
+                <label>Kategori</label>
+                <select
+                  value={allocation.categoryId}
+                  onChange={(e) =>
+                    updateLooseAllocation(intake.id, allocation.id, {
+                      categoryId: e.target.value,
+                    })
+                  }
+                  disabled={isBusy}
+                  style={{ width: "100%", padding: 10 }}
+                >
+                  <option value="">Tanpa kategori</option>
+                  {categories.map((category) => (
+                    <option key={category.id} value={category.id}>
+                      {category.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
           )}
-        </section>
 
-        <footer className="price-footer">
-          <span>TOKO ROSYIDAH</span>
-          <span>·</span>
-          Manajemen Persetujuan Harga
-        </footer>
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
+              gap: 12,
+            }}
+          >
+            <div>
+              <label>Jumlah produk yang dihasilkan</label>
+              <input
+                type="number"
+                min="1"
+                step="1"
+                value={allocation.outputQuantity}
+                onChange={(e) =>
+                  updateLooseAllocation(intake.id, allocation.id, {
+                    outputQuantity: e.target.value,
+                  })
+                }
+                placeholder="Contoh: 2"
+                disabled={isBusy}
+                style={{ width: "100%", padding: 10 }}
+              />
+            </div>
+
+
+{(() => {
+  const unitCost = getAllocationUnitCost(intake, allocation);
+  const profitValue = Number(allocation.profitValue || 0);
+
+  const validProfit =
+    allocation.profitValue.trim() !== "" &&
+    Number.isFinite(profitValue) &&
+    profitValue >= 0;
+
+  const sellingPrice = validProfit
+    ? Math.round(
+        allocation.profitType === "percent"
+          ? unitCost * (1 + profitValue / 100)
+          : unitCost + profitValue
+      )
+    : null;
+
+  const profitPerUnit =
+    sellingPrice === null ? null : sellingPrice - unitCost;
+
+  return (
+    <div
+      style={{
+        marginTop: 16,
+        padding: 14,
+        background: "#f8fafc",
+        borderRadius: 10,
+        border: "1px solid #e2e8f0",
+      }}
+    >
+      <strong>Pengaturan Keuntungan Produk</strong>
+
+      <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
+        <button
+          type="button"
+          className={
+            allocation.profitType === "percent"
+              ? "price-profit-type-button active"
+              : "price-profit-type-button"
+          }
+          onClick={() =>
+            updateLooseAllocation(intake.id, allocation.id, {
+              profitType: "percent",
+              profitValue: "",
+            })
+          }
+          disabled={isBusy}
+        >
+          Persentase (%)
+        </button>
+
+        <button
+          type="button"
+          className={
+            allocation.profitType === "nominal"
+              ? "price-profit-type-button active"
+              : "price-profit-type-button"
+          }
+          onClick={() =>
+            updateLooseAllocation(intake.id, allocation.id, {
+              profitType: "nominal",
+              profitValue: "",
+            })
+          }
+          disabled={isBusy}
+        >
+          Nominal (Rp)
+        </button>
+      </div>
+
+      <label
+        style={{
+          display: "block",
+          marginTop: 12,
+          marginBottom: 6,
+        }}
+      >
+        {allocation.profitType === "percent"
+          ? "Persentase keuntungan"
+          : "Keuntungan nominal per produk"}
+      </label>
+
+      <input
+        type="number"
+        min="0"
+        max={allocation.profitType === "percent" ? 1000 : 1000000000}
+        step={allocation.profitType === "percent" ? "0.1" : "100"}
+        value={allocation.profitValue}
+        onChange={(e) =>
+          updateLooseAllocation(intake.id, allocation.id, {
+            profitValue: e.target.value,
+          })
+        }
+        placeholder={
+          allocation.profitType === "percent"
+            ? "Contoh: 20"
+            : "Contoh: 5000"
+        }
+        disabled={isBusy}
+        style={{ width: "100%", padding: 10 }}
+      />
+
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
+          gap: 12,
+          marginTop: 14,
+        }}
+      >
+        <div>
+          <small>Modal per produk</small>
+          <strong style={{ display: "block" }}>
+            {rupiah(unitCost)}
+          </strong>
+        </div>
+
+        <div>
+          <small>Estimasi harga jual</small>
+          <strong style={{ display: "block", color: "#047857" }}>
+            {sellingPrice === null ? "Rp —" : rupiah(sellingPrice)}
+          </strong>
+        </div>
+
+        <div>
+          <small>Keuntungan per produk</small>
+          <strong style={{ display: "block" }}>
+            {profitPerUnit === null ? "—" : rupiah(profitPerUnit)}
+          </strong>
+        </div>
+
+        <div>
+          <small>Total keuntungan alokasi</small>
+          <strong style={{ display: "block" }}>
+            {profitPerUnit === null
+              ? "—"
+              : rupiah(
+                  profitPerUnit *
+                    Number(allocation.outputQuantity || 0)
+                )}
+          </strong>
+        </div>
+      </div>
+    </div>
+  );
+})()}
+
+
+            <div>
+              <label>
+                Pemakaian bahan sumber per produk ({intake.unit})
+              </label>
+              <input
+                type="number"
+                min="0.000001"
+                step="any"
+                value={allocation.sourceQuantityPerUnit}
+                onChange={(e) =>
+                  updateLooseAllocation(intake.id, allocation.id, {
+                    sourceQuantityPerUnit: e.target.value,
+                  })
+                }
+                placeholder="Contoh: 0.5"
+                disabled={isBusy}
+                style={{ width: "100%", padding: 10 }}
+              />
+            </div>
+          </div>
+        </div>
+      ))
+    )}
+  </div>
+)}
+
+<div
+  style={{
+    marginTop: 16,
+    padding: 16,
+    borderRadius: 12,
+    border: "1px solid #cbd5e1",
+    background: "#fff",
+  }}
+>
+  {(() => {
+    const used = getAllocatedSourceQuantity(intake.id);
+    const remaining = Number(intake.quantity) - used;
+    const capital = getAllocatedCapital(intake.id);
+    const expectedCapital =
+      Number(intake.quantity) * Number(intake.purchase_price);
+
+    const matches =
+      Math.abs(remaining) < 0.000001 &&
+      Math.abs(capital - expectedCapital) < 0.01;
+
+    return (
+      <>
+        <strong>Ringkasan Pembagian Kulakan</strong>
+
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))",
+            gap: 14,
+            marginTop: 14,
+          }}
+        >
+          <div>
+            <small>Total bahan tersedia</small>
+            <strong style={{ display: "block" }}>
+              {Number(intake.quantity).toLocaleString("id-ID")} {intake.unit}
+            </strong>
+          </div>
+
+          <div>
+            <small>Bahan yang dialokasikan</small>
+            <strong style={{ display: "block" }}>
+              {used.toLocaleString("id-ID", {
+                maximumFractionDigits: 4,
+              })}{" "}
+              {intake.unit}
+            </strong>
+          </div>
+
+          <div>
+            <small>Sisa bahan</small>
+            <strong
+              style={{
+                display: "block",
+                color: Math.abs(remaining) < 0.000001
+                  ? "#047857"
+                  : "#dc2626",
+              }}
+            >
+              {remaining.toLocaleString("id-ID", {
+                maximumFractionDigits: 4,
+              })}{" "}
+              {intake.unit}
+            </strong>
+          </div>
+
+          <div>
+            <small>Total modal dialokasikan</small>
+            <strong style={{ display: "block" }}>
+              {rupiah(capital)}
+            </strong>
+          </div>
+        </div>
+
+        <div
+          style={{
+            marginTop: 14,
+            padding: 12,
+            borderRadius: 8,
+            background: matches ? "#ecfdf5" : "#fff7ed",
+            color: matches ? "#047857" : "#c2410c",
+            fontSize: 13,
+            fontWeight: 600,
+          }}
+        >
+          {matches
+            ? "✓ Jumlah bahan dan modal sudah sesuai."
+            : "⚠ Pembagian belum sesuai. Pastikan seluruh bahan kulakan sudah dialokasikan."}
+        </div>
+      </>
+    );
+  })()}
+</div>
+
+
+                      <div className="price-item-footer">
+                        <div className="price-item-note">
+                          <AlertCircle size={15} />
+                          Harga jual dan stok diperbarui setelah disetujui.
+                        </div>
+
+                        <button
+                          type="button"
+                          className="price-button price-approve-button"
+                          disabled={
+  busyId !== "" ||
+  purchasePrice <= 0 ||
+  (
+    intake.kind === "coded" &&
+    (!hasValue || !product)
+  ) ||
+  (
+    intake.kind === "loose" &&
+    !isLooseAllocationComplete(intake)
+  )
+}
+                          onClick={() => void approve(intake)}
+                        >
+                          {isBusy ? (
+                            <>
+                              <LoaderCircle
+                                size={17}
+                                className="price-spin"
+                              />
+                              Memproses...
+                            </>
+                          ) : (
+                            <>
+                              <CheckCircle2 size={17} />
+                              Setujui Harga
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  )}
+</section>
       </div>
     </main>
   );

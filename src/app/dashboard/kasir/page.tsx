@@ -60,6 +60,20 @@ const rupiah = (value: number) =>
   new Intl.NumberFormat("id-ID", {
     maximumFractionDigits: 0,
   }).format(Number(value || 0));
+const getJakartaToday = () => {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Jakarta",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+
+  const values = Object.fromEntries(
+    parts.map((part) => [part.type, part.value])
+  );
+
+  return `${values.year}-${values.month}-${values.day}`;
+};
 
 export default function KasirPage() {
   const [supabase] = useState(() => createClient());
@@ -71,7 +85,17 @@ export default function KasirPage() {
   const [paymentMethod, setPaymentMethod] = useState("cash");
   const [amountPaid, setAmountPaid] = useState("");
   const [discount, setDiscount] = useState("0");
-const [discountType, setDiscountType] =
+const [transactionDate, setTransactionDate] =
+  useState(getJakartaToday());
+
+const [today] = useState(getJakartaToday());
+
+const [sessionStatus, setSessionStatus] = useState<
+  "loading" | "open" | "closed" | "missing" | "error"
+>("loading");
+
+const [sessionError, setSessionError] = useState("");
+  const [discountType, setDiscountType] =
   useState<DiscountType>("percent");
 
   const [loading, setLoading] = useState(true);
@@ -118,6 +142,57 @@ const change = Math.max(
       setAmountPaid(String(total));
     }
   }, [paymentMethod, total]);
+  useEffect(() => {
+  let active = true;
+
+  async function checkCashSession() {
+    setSessionStatus("loading");
+    setSessionError("");
+
+    try {
+      const { data, error: queryError } = await supabase
+        .from("cash_drawer_sessions")
+        .select("id,status")
+        .eq("session_date", transactionDate)
+        .maybeSingle();
+
+      if (queryError) throw queryError;
+
+      if (!active) return;
+
+      if (!data) {
+        setSessionStatus("missing");
+        return;
+      }
+
+      const status = String(data.status).toLowerCase();
+
+      if (status === "open") {
+        setSessionStatus("open");
+      } else if (status === "closed") {
+        setSessionStatus("closed");
+      } else {
+        setSessionStatus("error");
+        setSessionError("Status sesi kas tidak dikenali.");
+      }
+    } catch (err) {
+      if (!active) return;
+
+      setSessionStatus("error");
+      setSessionError(
+        err instanceof Error
+          ? err.message
+          : "Gagal memeriksa sesi kas."
+      );
+    }
+  }
+
+  void checkCashSession();
+
+  return () => {
+    active = false;
+  };
+}, [supabase, transactionDate]);
 
   useEffect(() => {
     async function checkAccess() {
@@ -288,7 +363,19 @@ const change = Math.max(
   }
 
   async function checkout() {
-    if (!cart.length || busy) return;
+  if (!cart.length || busy) return;
+
+  if (sessionStatus !== "open") {
+    setError(
+      "Transaksi tidak dapat diproses karena sesi kas pada tanggal yang dipilih tidak berstatus OPEN."
+    );
+    return;
+  }
+
+  if (!transactionDate) {
+    setError("Tanggal transaksi wajib dipilih.");
+    return;
+  }
 
     setError("");
     setMessage("");
@@ -343,11 +430,9 @@ if (discountType === "amount" && disc > subtotal) {
             quantity: item.quantity,
           })),
           p_payment_method: paymentMethod,
-          p_amount_paid: paid,
-
-          // Fungsi SQL menerima nominal Rupiah,
-          // bukan persentase.
-          p_discount: discountAmount,
+p_amount_paid: paid,
+p_discount: discountAmount,
+p_transaction_date: transactionDate,
         });
 
       if (checkoutError) throw checkoutError;
@@ -2197,6 +2282,43 @@ setFoundProduct(null);
           margin-top: 17px;
         }
 
+        .session-status {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin-top: 12px;
+  padding: 12px 13px;
+  border-radius: 10px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.6;
+}
+
+.session-status svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.session-open {
+  border: 1px solid #d5e9d7;
+  background: #f0f8ef;
+  color: #397449;
+}
+
+.session-closed,
+.session-missing,
+.session-error {
+  border: 1px solid #f0d9d5;
+  background: #fff5f3;
+  color: #a64d45;
+}
+
+.session-loading {
+  border: 1px solid #e2e8e1;
+  background: #f7f9f6;
+  color: #748477;
+}
+
         .payment-field label {
           display: block;
           margin-bottom: 8px;
@@ -2923,6 +3045,70 @@ setFoundProduct(null);
             </div>
           </div>
 
+          <div className="payment-field">
+  <label htmlFor="transaction-date">
+    Tanggal Transaksi
+  </label>
+
+  <div className="simple-input">
+    <input
+      id="transaction-date"
+      type="date"
+      value={transactionDate}
+      max={today}
+      onChange={(e) => {
+        setTransactionDate(e.target.value);
+        setError("");
+        setMessage("");
+      }}
+    />
+  </div>
+
+  <span className="hint">
+    Pilih tanggal sesuai sesi kas yang akan digunakan.
+  </span>
+</div>
+
+<div
+  className={`session-status session-${sessionStatus}`}
+  role="status"
+>
+  {sessionStatus === "loading" && (
+    <>
+      <LoaderCircle size={16} className="spin" />
+      Memeriksa sesi kas...
+    </>
+  )}
+
+  {sessionStatus === "open" && (
+    <>
+      <CheckCircle2 size={16} />
+      Sesi kas OPEN — transaksi dapat diproses.
+    </>
+  )}
+
+  {sessionStatus === "closed" && (
+    <>
+      <AlertCircle size={16} />
+      Sesi kas CLOSED — transaksi tidak dapat diproses.
+    </>
+  )}
+
+  {sessionStatus === "missing" && (
+    <>
+      <AlertCircle size={16} />
+      Belum ada sesi kas untuk tanggal ini.
+    </>
+  )}
+
+  {sessionStatus === "error" && (
+    <>
+      <AlertCircle size={16} />
+      {sessionError || "Gagal memeriksa sesi kas."}
+    </>
+  )}
+</div>
+
           <div className="total-box">
             <span>Total Tagihan</span>
             <strong>{rupiah(total)}</strong>
@@ -3051,7 +3237,11 @@ setFoundProduct(null);
             type="button"
             className="checkout"
             onClick={() => void checkout()}
-            disabled={busy || cart.length === 0}
+            disabled={
+  busy ||
+  cart.length === 0 ||
+  sessionStatus !== "open"
+}
           >
             {busy ? (
               <>

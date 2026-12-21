@@ -7138,3 +7138,145 @@ tbody tr:last-child td {
 .price-percent-input > span:first-child:not(:last-child) {
   font-weight: 700;
 }
+
+
+.price-date-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.price-date-group {
+  border: 1px solid #e6e9e5;
+  border-radius: 14px;
+  overflow: hidden;
+  background: #fff;
+}
+
+.price-date-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 17px 19px;
+  border: none;
+  background: #fff;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.2s ease;
+}
+
+.price-date-toggle:hover {
+  background: #f8faf7;
+}
+
+.price-date-toggle.expanded {
+  background: #f5f8f3;
+  border-bottom: 1px solid #e6e9e5;
+}
+
+.price-date-info {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  min-width: 0;
+}
+
+.price-date-icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: #edf4e9;
+  color: #527b45;
+}
+
+.price-date-info strong {
+  display: block;
+  color: #26352b;
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.price-date-info span {
+  display: block;
+  margin-top: 4px;
+  color: #879087;
+  font-size: 11px;
+}
+
+.price-date-right {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.price-date-capital {
+  color: #647267;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.price-date-count {
+  min-width: 29px;
+  height: 27px;
+  padding: 0 8px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #edf4e9;
+  color: #527b45;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.price-date-chevron {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #748477;
+  transform: rotate(-90deg);
+  transition: transform 0.2s ease;
+}
+
+.price-date-toggle.expanded .price-date-chevron {
+  transform: rotate(90deg);
+}
+
+.price-date-group .price-list {
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+@media (max-width: 600px) {
+  .price-date-toggle {
+    padding: 14px 12px;
+  }
+
+  .price-date-right {
+    gap: 7px;
+  }
+
+  .price-date-capital {
+    display: none;
+  }
+
+  .price-date-info strong {
+    font-size: 12px;
+  }
+
+  .price-date-info span {
+    font-size: 10px;
+  }
+
+  .price-date-group .price-list {
+    padding: 9px;
+  }
+}
