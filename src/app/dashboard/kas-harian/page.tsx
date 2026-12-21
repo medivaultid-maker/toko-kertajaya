@@ -151,7 +151,7 @@ export default function CashDrawerPage() {
     } finally {
       setLoading(false);
     }
-  }, [supabase]);
+    }, [supabase, selectedDate]);
 
   useEffect(() => {
     void loadData();
@@ -420,8 +420,8 @@ export default function CashDrawerPage() {
     }
 
     const confirmed = window.confirm(
-      "Yakin ingin menutup sesi kas hari ini? Transaksi kasir berikutnya akan ditolak."
-    );
+  `Yakin ingin menutup sesi kas tanggal ${formatDate(selectedDate)}? Setelah ditutup, sesi ini tidak dapat dibuka atau digunakan kembali.`
+);
 
     if (!confirmed) return;
 
